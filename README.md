@@ -16,7 +16,7 @@ Original dataset link (it’s actually two):
 
 How to Run:
 1. Download the dataset from the links above.
-2. Place the data files in the ‘data’ folder, located in the project (‘python_project_ecommerce’) folder.
+2. Place the data files in folder ‘data’ (has to be manually created), which should be located in the project (‘python_project_ecommerce’) folder.
 3. Run exploratory.py. (best done in interpreter as it makes point 4. easier)
 4. Open terminal in the python interpreter and type: ‘cd PythonProject’ (Enter) and then ‘python manage.py runserver’ (Enter)
 (If ran in cmd then specify full path to the project folder: ‘cd C:\.........................................\python_project_ecommerce\PythonProject’ )
