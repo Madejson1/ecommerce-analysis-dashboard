@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ page_title|default:"Olist Analysis Dashboard" }}</title>
+
+  <!-- Bootstrap 5 (CDN) -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { padding: 24px; }
+    .plot-img { width: 100%; height: auto; border: 1px solid #eee; border-radius: 10px; padding: 8px; background: #fff; }
+    .small-muted { font-size: 0.9rem; color: #6c757d; }
+    .chip { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #f1f3f5; font-size: 0.85rem; margin-right: 6px; margin-bottom: 6px; }
+    .table-wrap { max-height: 420px; overflow:auto; }
+    .sticky-controls { position: sticky; top: 12px; z-index: 10; }
+  </style>
+</head>
+
+<body>
+<div class="container-fluid">
+
+  <!-- Header + Nav -->
+  <div class="d-flex align-items-end justify-content-between mb-3">
+    <div>
+      <h1 class="mb-0">Olist E-commerce Analysis</h1>
+      <div class="text-muted">Interactive dashboard that helps to answer the research questions.</div>
+    </div>
+  </div>
+
+  <ul class="nav nav-pills mb-4">
+    <li class="nav-item">
+      <a class="nav-link {% if active_tab == 'rq1' %}active{% endif %}" href="{% url 'rq1' %}">
+        RQ1 · Categories & Profit
+      </a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link {% if active_tab == 'rq2' %}active{% endif %}" href="{% url 'rq2' %}">
+        RQ2 · Popularity Factors
+      </a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link {% if active_tab == 'rq3' %}active{% endif %}" href="{% url 'rq3' %}">
+        RQ3 · Seller Performance
+      </a>
+    </li>
+  </ul>
+
+  {% if error %}
+    <div class="alert alert-danger">{{ error }}</div>
+  {% endif %}
+
+  <!-- =========================
+       RQ1 PAGE
+  ========================== -->
+  {% if active_tab == "rq1" %}
+  <div class="alert alert-light border mb-3">
+  <h5 class="mb-1">RQ1 - Which product categories generate the highest profits? (Conclusion at the bottom)</h5>
+  <div class="small-muted">
+    Use these controls to explore which product categories drive the most revenue and how price/value differ across top categories.
+  </div>
+</div>
+  <div class="row g-3">
+
+    <!-- Controls -->
+    <div class="col-xl-3">
+      <div class="card sticky-controls">
+        <div class="card-body">
+          <h5 class="mb-2">Controls</h5>
+          <div class="small-muted mb-3">Adjust preview rows and variables for analysis, then regenerate.</div>
+
+          <form method="get" class="row g-3">
+            <div class="col-12">
+              <label class="form-label">Rows in preview</label>
+              <input class="form-control" type="number" name="n_head"
+                     value="{{ controls.n_head|default:10 }}" min="1" max="200">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Top N categories</label>
+              <input class="form-control" type="number" name="top_n"
+                     value="{{ controls.top_n|default:10 }}" min="3" max="30">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Metric (for bar chart ranking)</label>
+              <select class="form-select" name="metric">
+                <option value="revenue" {% if controls.metric == "revenue" or not controls.metric %}selected{% endif %}>Total revenue per product type</option>
+                <option value="avg_revenue" {% if controls.metric == "avg_revenue" %}selected{% endif %}>Average revenue per product type</option>
+              </select>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Boxplot Y (item-level)</label>
+              <select class="form-select" name="box_y">
+                <option value="price" {% if controls.box_y == "price" or not controls.box_y %}selected{% endif %}>price</option>
+                <option value="total_item_value" {% if controls.box_y == "total_item_value" %}selected{% endif %}>total_item_value</option>
+              </select>
+              <div class="form-text">Uses item_product_base (item-level) for distributions.</div>
+            </div>
+
+            <div class="col-12">
+              <button class="btn btn-primary w-100" type="submit">Update</button>
+            </div>
+            <div class="col-12">
+              <a class="btn btn-outline-secondary w-100" href="{% url 'rq1' %}">Clear</a>
+            </div>
+          </form>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- Content -->
+    <div class="col-xl-9">
+
+      <!-- Data Preview -->
+      <div class="card mb-3">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center">
+            <h4 class="mb-0">RQ1 · Categories & Profit</h4>
+            <div class="small-muted">
+              Table: <span class="chip">category_revenue</span>
+              <span class="chip">rows={{ shape.0 }}</span>
+              <span class="chip">cols={{ shape.1 }}</span>
+            </div>
+          </div>
+          <hr/>
+
+          <div class="row g-3">
+            <div class="col-lg-6">
+              <h6 class="mb-2">Preview</h6>
+              <div class="table-wrap">
+                {{ head_table|safe }}
+              </div>
+            </div>
+            <div class="col-lg-6">
+              <h6 class="mb-2">Columns</h6>
+              <div>
+                {% for col in columns %}
+                  <span class="chip">{{ col }}</span>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="row g-3">
+        <div class="col-lg-12">
+          <div class="card">
+            <div class="card-body">
+              <h5 class="mb-2">1) Top Categories by {{ controls.metric|default:"revenue" }}</h5>
+              <div class="small-muted mb-2">Bar chart (Top N). Use controls to change Top N and metric.</div>
+              {% if charts.rq1_top_categories %}
+                <img class="plot-img" src="data:image/png;base64,{{ charts.rq1_top_categories }}" alt="Top categories">
+              {% else %}
+                <div class="alert alert-info mb-0">Chart not generated yet.</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-12">
+          <div class="card">
+            <div class="card-body">
+              <h5 class="mb-2">2) Items Sold vs Revenue (Top categories labeled)</h5>
+              <div class="small-muted mb-2">Scatter plot to compare popularity vs profitability by category.</div>
+              {% if charts.rq1_items_vs_revenue %}
+                <img class="plot-img" src="data:image/png;base64,{{ charts.rq1_items_vs_revenue }}" alt="Items vs revenue">
+              {% else %}
+                <div class="alert alert-info mb-0">Chart not generated yet.</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-12">
+          <div class="card">
+            <div class="card-body">
+              <h5 class="mb-2">3) Distribution (Boxplot): {{ controls.box_y|default:"price" }} by Top Categories</h5>
+              <div class="small-muted mb-2">Shows spread/outliers using item_product_base (item-level).</div>
+              {% if charts.rq1_boxplot %}
+                <img class="plot-img" src="data:image/png;base64,{{ charts.rq1_boxplot }}" alt="Boxplot">
+              {% else %}
+                <div class="alert alert-info mb-0">Chart not generated yet.</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+  <div class="mt-4 small-muted">
+  <strong>RQ1 conclusion:</strong> The product category generating the highest total revenue (defined as the sum of item price and freight cost) is health & beauty. This outcome is not surprising, as products in this category are highly popular in online retail and benefit from frequent purchases. The watches category ranks second: although items are sold in lower quantities, their relatively high unit prices significantly boost overall revenue, as illustrated in Plot 2. The third most profitable category is bed_bath_table, which likely represents heavier or more expensive household furniture. The sports_leisure and computer_accessories categories complete the top five. When examining average revenue per product type, computer-related products generate the highest returns per item. Again, this aligns with expectations, as computers are substantially more expensive than typical items in categories such as health & beauty. The categories small_appliances_home_oven_and_coffee and home_appliances2 follow closely, largely due to higher-priced items such as coffee machines and kitchen appliances.
+
+</div>
+  {% endif %}
+
+  <!-- =========================
+       RQ2 PAGE
+  ========================== -->
+  {% if active_tab == "rq2" %}
+  <div class="alert alert-light border mb-3">
+  <h5 class="mb-1">RQ2 - What factors influence product popularity? (Conclusion at the bottom)</h5>
+  <div class="small-muted">
+    Explore which variables relate to popularity. Switch plot modes to compare distributions, relationships, and correlations.
+  </div>
+</div>
+  <div class="row g-3">
+
+    <!-- Controls -->
+    <div class="col-xl-3">
+      <div class="card sticky-controls">
+        <div class="card-body">
+          <h5 class="mb-2">Controls</h5>
+          <div class="small-muted mb-3">Switch variables and plot type. Update regenerates charts.</div>
+
+          <form method="get" class="row g-3">
+            <div class="col-12">
+              <label class="form-label">Rows in preview</label>
+              <input class="form-control" type="number" name="n_head"
+                     value="{{ controls.n_head|default:10 }}" min="1" max="200">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Plot mode</label>
+              <select class="form-select" name="mode">
+                <option value="scatter" {% if controls.mode == "scatter" or not controls.mode %}selected{% endif %}>Scatter (X vs Popularity)</option>
+                <option value="hist" {% if controls.mode == "hist" %}selected{% endif %}>Histogram (Y distribution)</option>
+                <option value="box" {% if controls.mode == "box" %}selected{% endif %}>Boxplot (Y by X value buckets)</option>
+                <option value="corr" {% if controls.mode == "corr" %}selected{% endif %}>Correlation heatmap</option>
+              </select>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">X variable</label>
+              <select class="form-select" name="x">
+                {% for opt in rq2_x_options %}
+                  <option value="{{ opt.value }}" {% if controls.x == opt.value or not controls.x and opt.default %}selected{% endif %}>
+                    {{ opt.label }}
+                  </option>
+                {% endfor %}
+              </select>
+              <div class="form-text">Used in Scatter + Boxplot modes.</div>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Popularity metric (Y)</label>
+              <select class="form-select" name="y">
+                {% for opt in rq2_y_options %}
+                  <option value="{{ opt.value }}" {% if controls.y == opt.value or not controls.y and opt.default %}selected{% endif %}>
+                    {{ opt.label }}
+                  </option>
+                {% endfor %}
+              </select>
+              <div class="form-text">Used in Scatter / Histogram / Boxplot modes.</div>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Boxplot buckets (Top N)</label>
+              <input class="form-control" type="number" name="top_n"
+                     value="{{ controls.top_n|default:5 }}" min="3" max="10">
+              <div class="form-text">Creates N buckets from minimum to max value using quantiles (labels show value ranges).</div>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Histogram bins</label>
+              <input class="form-control" type="number" name="bins"
+                     value="{{ controls.bins|default:20 }}" min="5" max="80">
+              <div class="form-text">Used in Histogram mode.</div>
+            </div>
+
+            <div class="col-12 form-check">
+              <input class="form-check-input" type="checkbox" name="log_y" value="1" id="log_y"
+                     {% if controls.log_y %}checked{% endif %}>
+              <label class="form-check-label" for="log_y">Log scale for Y (Scatter only)</label>
+            </div>
+
+            <div class="col-12">
+              <button class="btn btn-primary w-100" type="submit">Update</button>
+            </div>
+            <div class="col-12">
+              <a class="btn btn-outline-secondary w-100" href="{% url 'rq2' %}">Clear</a>
+            </div>
+          </form>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- Content -->
+    <div class="col-xl-9">
+
+      <!-- Data Preview -->
+      <div class="card mb-3">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center">
+            <h4 class="mb-0">RQ2 · Popularity Factors</h4>
+            <div class="small-muted">
+              Table: <span class="chip">product_popularity_single_item</span>
+              <span class="chip">rows={{ shape.0 }}</span>
+              <span class="chip">cols={{ shape.1 }}</span>
+            </div>
+          </div>
+          <hr/>
+
+          <div class="row g-3">
+            <div class="col-lg-6">
+              <h6 class="mb-2">Preview</h6>
+              <div class="table-wrap">
+                {{ head_table|safe }}
+              </div>
+            </div>
+            <div class="col-lg-6">
+              <h6 class="mb-2">Columns</h6>
+              <div>
+                {% for col in columns %}
+                  <span class="chip">{{ col }}</span>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="row g-3">
+        <div class="col-12">
+          <div class="card">
+            <div class="card-body">
+              <h5 class="mb-2">Interactive Plot</h5>
+              <div class="small-muted mb-2">
+                Mode: <span class="chip">{{ controls.mode|default:"scatter" }}</span>
+                X: <span class="chip">{{ controls.x|default:"avg_price" }}</span>
+                Y: <span class="chip">{{ controls.y|default:"purchases_single_item" }}</span>
+                {% if controls.mode == "box" %}<span class="chip">buckets={{ controls.top_n|default:5 }}</span>{% endif %}
+                {% if controls.log_y %}<span class="chip">log_y</span>{% endif %}
+                {% if controls.mode == "hist" %}<span class="chip">bins={{ controls.bins }}</span>{% endif %}
+              </div>
+
+              {% if charts.rq2_main %}
+                <img class="plot-img" src="data:image/png;base64,{{ charts.rq2_main }}" alt="RQ2 plot">
+              {% else %}
+                <div class="alert alert-info mb-0">Chart not generated yet.</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <div class="mt-4 small-muted">
+  <strong>RQ2 conclusion:</strong> To address RQ2, multiple-item orders were excluded from the analysis. Review scores are assigned at the order level, and this filtering step was necessary to preserve the validity of review-based popularity metrics. As in RQ1, the total_price column refers to the combined price and freight cost. The analysis shows that the most frequently purchased product categories are typically not expensive on average. Regarding product attributes such as average product name length, description length, and number of photos, there is no clear monotonic relationship with popularity. However, a consistent “sweet spot” emerges: the most popular products tend to have descriptions between 500 and 1,000 characters, 1.5 to 3 photos, and product names averaging 45–53 characters. Compared to less popular categories, highly popular products generally fall somewhere in the middle - neither minimal nor excessive in terms of information and visuals. Very low values may signal low quality, while extremely high values are often associated with premium or luxury products, which tend to be less popular due to higher prices. Average review scores for the most popular items cluster between 4.0 and 4.5. This is expected: while popular products are generally well rated, the high volume of orders naturally leads to occasional negative experiences, making a perfect score unlikely. Interestingly, the cheapest products are not the most frequently purchased. Instead, popularity peaks at mid-priced items, suggesting that consumers prefer a balance between affordability and perceived quality. Distribution of purchases displays brutal truth - only around 20% of product categories sold more than 1000 items.
+
+</div>
+  {% endif %}
+
+  <!-- =========================
+       RQ3 PAGE
+  ========================== -->
+  {% if active_tab == "rq3" %}
+  <div class="alert alert-light border mb-3">
+  <h5 class="mb-1">RQ3 - What distinguishes the best sellers (that were found in the marketing dataset, which contains more information about such sellers)? (Conclusion at the bottom) </h5>
+  <div class="small-muted">
+    Compare seller performance across groups in terms of total revenue or units sold.
+  </div>
+</div>
+  <div class="row g-3">
+
+    <!-- Controls -->
+    <div class="col-xl-3">
+      <div class="card sticky-controls">
+        <div class="card-body">
+          <h5 class="mb-2">Controls</h5>
+          <div class="small-muted mb-3">Pick X group + Y metric and regenerate charts.</div>
+
+          <form method="get" class="row g-3">
+            <div class="col-12">
+              <label class="form-label">Rows in preview</label>
+              <input class="form-control" type="number" name="n_head"
+                     value="{{ controls.n_head|default:10 }}" min="1" max="200">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Y metric</label>
+              <select class="form-select" name="y">
+                <!-- IMPORTANT: value must match the DB column name -->
+                <option value="total_revenue" {% if controls.y == "total_revenue" or not controls.y %}selected{% endif %}>Total revenue</option>
+                <option value="items_sold" {% if controls.y == "items_sold" %}selected{% endif %}>Total amount of sold items</option>
+              </select>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">X grouping</label>
+              <select class="form-select" name="x">
+                {% for opt in rq3_x_options %}
+                  <option value="{{ opt.value }}" {% if controls.x == opt.value or not controls.x and opt.default %}selected{% endif %}>
+                    {{ opt.label }}
+                  </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label">Top N groups (bar)</label>
+              <input class="form-control" type="number" name="top_n"
+                     value="{{ controls.top_n|default:10 }}" min="3" max="30">
+            </div>
+
+            <div class="col-12">
+              <button class="btn btn-primary w-100" type="submit">Update</button>
+            </div>
+            <div class="col-12">
+              <a class="btn btn-outline-secondary w-100" href="{% url 'rq3' %}">Clear</a>
+            </div>
+          </form>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- Content -->
+    <div class="col-xl-9">
+
+      <!-- Data Preview -->
+      <div class="card mb-3">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center">
+            <h4 class="mb-0">RQ3 · Seller Performance</h4>
+            <div class="small-muted">
+              Table: <span class="chip">seller_performance</span>
+              <span class="chip">rows={{ shape.0 }}</span>
+              <span class="chip">cols={{ shape.1 }}</span>
+            </div>
+          </div>
+          <hr/>
+
+          <div class="row g-3">
+            <div class="col-lg-6">
+              <h6 class="mb-2">Preview</h6>
+              <div class="table-wrap">
+                {{ head_table|safe }}
+              </div>
+            </div>
+            <div class="col-lg-6">
+              <h6 class="mb-2">Columns</h6>
+              <div>
+                {% for col in columns %}
+                  <span class="chip">{{ col }}</span>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="row g-3">
+        <div class="col-lg-12">
+          <div class="card">
+            <div class="card-body">
+              <h5 class="mb-2">1) Boxplot: {{ controls.y|default:"total_revenue" }} by {{ controls.x|default:"marketing_channel" }}</h5>
+              {% if charts.rq3_box %}
+                <img class="plot-img" src="data:image/png;base64,{{ charts.rq3_box }}" alt="RQ3 boxplot">
+              {% else %}
+                <div class="alert alert-info mb-0">Chart not generated yet.</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-12">
+          <div class="card">
+            <div class="card-body">
+              <h5 class="mb-2">2) Total {{ controls.y|default:"total_revenue" }} by {{ controls.x|default:"marketing_channel" }} (Top N)</h5>
+              {% if charts.rq3_bar %}
+                <img class="plot-img" src="data:image/png;base64,{{ charts.rq3_bar }}" alt="RQ3 bar chart">
+              {% else %}
+                <div class="alert alert-info mb-0">Chart not generated yet.</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-12">
+          <div class="card">
+            <div class="card-body">
+              <h5 class="mb-2">3) Seller strategy: avg_item_price vs items_sold</h5>
+              {% if charts.rq3_strategy_scatter %}
+                <img class="plot-img" src="data:image/png;base64,{{ charts.rq3_strategy_scatter }}" alt="Seller strategy scatter">
+              {% else %}
+                <div class="alert alert-info mb-0">Chart not generated yet.</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+  <div class="mt-4 small-muted">
+  <strong>RQ3 conclusion:</strong> For RQ3, the analysis focuses exclusively on sellers included in the marketing dataset, as this subset provides richer information regarding company size, behavior, and acquisition channels. While this sample may not be fully representative of all sellers on Olist, it remains valuable for exploratory analysis. In terms of total revenue, sellers operating in the health & beauty segment are once again the most profitable, even within this reduced sample. This is followed by household_utilities and audio_video_electronics, mirroring the most profitable product categories identified in RQ1. Resellers significantly outperform manufacturers in revenue generation. Regarding business size, unsurprisingly large online businesses generated the highest revenue, closely followed by medium-sized online firms, with small online businesses ranking third. Sellers characterized by the “cat” behavior profile - suggesting autonomous, observant, and strategic behavior - achieve the highest revenues overall. When examining marketing channels, sellers acquired through an unknown channel are the most profitable, followed closely by organic and paid_search acquisition. Similar patterns emerge when analyzing total items sold, with one notable exception: sellers acquired via paid_search sell the highest number of items. This finding is intuitive, as paid search likely targeted more experienced or professional sellers recruited through marketing efforts. Also, medium-sized businesses sell more products than big companies, despite having smaller revenue.
+</div>
+  {% endif %}
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
